@@ -146,6 +146,10 @@ public class MainActivity extends Activity {
         EditText time=field(p,"时间",v.get("time"));
         EditText total=field(p,"总金额 $（含GST）",v.get("total"));
         EditText gst=field(p,"GST 金额 $",v.get("gst"));
+        TextView catLab=new TextView(this); catLab.setText("类别");
+        catLab.setTextSize(12);
+        catLab.setTextColor(android.graphics.Color.parseColor("#0E7C66"));
+        catLab.setPadding(4,18,4,0); box.addView(catLab);
         Spinner cat=new Spinner(this);
         cat.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,CATS));
         int ci=Arrays.asList(CATS).indexOf(v.getOrDefault("category","Others")); if(ci>=0)cat.setSelection(ci);
