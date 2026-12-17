@@ -17,7 +17,15 @@ public class ReceiptParser {
         Matcher time=Pattern.compile("(\\d{1,2}:\\d{2}(?::\\d{2})?\\s*(?:AM|PM)?)",Pattern.CASE_INSENSITIVE).matcher(text);
         if(time.find()) m.put("time",time.group(1).trim());
         m.put("total",moneyNear(text,new String[]{"Sale Total","TOTAL AUD","Total","PURCHASE"}));
-        m.put("gst",moneyNear(text,new String[]{"GST total","GST"}));
+        String gst=moneyNear(text,new String[]{"GST total","GST"});
+        if(gst.isEmpty()){
+            Matcher gm=Pattern.compile("GST[^0-9]{0,80}([0-9]+\\.[0-9]{2})",Pattern.CASE_INSENSITIVE|Pattern.DOTALL).matcher(text);
+            if(gm.find()) gst=gm.group(1);
+        }
+        if(gst.isEmpty() && !m.getOrDefault("total","").isEmpty()){
+            try{ gst=String.format(Locale.US,"%.2f",Double.parseDouble(m.get("total"))/11.0); }catch(Exception ignored){}
+        }
+        m.put("gst",gst);
         String up=text.toUpperCase();
         for(String p:new String[]{"AMEX","VISA","MASTERCARD","EFTPOS","CASH"})
             if(up.contains(p)){ m.put("payment",p); break; }
