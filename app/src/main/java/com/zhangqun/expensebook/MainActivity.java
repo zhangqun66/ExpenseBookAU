@@ -109,10 +109,14 @@ public class MainActivity extends Activity {
               cv.put("note",note.getText().toString().trim());
               cv.put("photo",photoPath); cv.put("ocr",ocrText);
               cv.put("created",System.currentTimeMillis());
-              db.save(cv,id); copyPhotoByDate(date.getText().toString().trim(),merchant.getText().toString().trim()); refresh();
+              long rowId=db.save(cv,id);
+              String savedPhoto=copyPhotoByDate(date.getText().toString().trim(),merchant.getText().toString().trim());
+              if(savedPhoto.length()>0){ ContentValues pv=new ContentValues();
+                  pv.put("photo",savedPhoto); db.save(pv,rowId); }
+              refresh();
               Toast.makeText(this,"已保存",Toast.LENGTH_SHORT).show();
           }).setNegativeButton("取消",null);
-        if(id>0) bd.setNeutralButton("删除",(d,w)->{db.delete(id);refresh();});
+        if(id>0) bd.setNeutralButton("删除",(d,w)->confirmDelete(exist));
         bd.show();
     }
 
@@ -139,16 +143,17 @@ public class MainActivity extends Activity {
         p.addView(t);
         new AlertDialog.Builder(this).setTitle("消费详情").setView(sv)
           .setPositiveButton("编辑",(d,w)->showForm(null,m))
+          .setNeutralButton("删除",(d,w)->confirmDelete(m))
           .setNegativeButton("关闭",null).show();
     }
-    void copyPhotoByDate(String date,String merchant){
+    String copyPhotoByDate(String date,String merchant){
         // 小票图片按识别日期存到 Download/ExpenseBook/yyyy-MM-dd/商家.jpg
         try{
-            if(photoPath==null||photoPath.length()==0) return;
+            if(photoPath==null||photoPath.length()==0) return "";
             InputStream in=photoPath.startsWith("content://")
                 ? getContentResolver().openInputStream(Uri.parse(photoPath))
                 : new FileInputStream(photoPath);
-            if(in==null) return;
+            if(in==null) return "";
             String name=(merchant.length()>0?merchant:"receipt").replaceAll("[^A-Za-z0-9._-]","_")
                 +"_"+System.currentTimeMillis()+".jpg";
             ContentValues cv=new ContentValues();
@@ -157,15 +162,32 @@ public class MainActivity extends Activity {
             cv.put(MediaStore.Downloads.RELATIVE_PATH,
                 Environment.DIRECTORY_DOWNLOADS+"/ExpenseBook/"+date);
             Uri out=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,cv);
-            if(out==null) return;
+            if(out==null) return "";
             OutputStream os=getContentResolver().openOutputStream(out);
             byte[] buf=new byte[8192]; int n;
             while((n=in.read(buf))>0) os.write(buf,0,n);
             os.close(); in.close();
             Toast.makeText(this,"图片已存 Download/ExpenseBook/"+date,Toast.LENGTH_SHORT).show();
+            return out.toString();
         }catch(Exception e){
             Toast.makeText(this,"图片保存失败: "+e.getMessage(),Toast.LENGTH_LONG).show();
+            return "";
         }
+    }
+    void confirmDelete(Map<String,String> m){
+        new AlertDialog.Builder(this).setTitle("删除这条记录？")
+          .setMessage(m.get("date")+" "+m.get("merchant")+" $"+m.get("total")
+              +"\n记录和小票图片一起删除，不能恢复。")
+          .setPositiveButton("删除",(d,w)->{
+              try{
+                  String ph=m.getOrDefault("photo","");
+                  if(ph.startsWith("content://"))
+                      getContentResolver().delete(Uri.parse(ph),null,null);
+                  else if(ph.length()>0) new File(ph).delete();
+              }catch(Exception ignored){}
+              db.delete(Long.parseLong(m.get("id"))); refresh();
+              Toast.makeText(this,"已删除，图片一起删了",Toast.LENGTH_SHORT).show();
+          }).setNegativeButton("取消",null).show();
     }
     double num(EditText e){ try{return Double.parseDouble(e.getText().toString().trim());}catch(Exception x){return 0;} }
     void refresh(){
