@@ -34,7 +34,7 @@ public class MainActivity extends Activity {
         root.addView(row);
         LinearLayout row2=new LinearLayout(this);
         row2.addView(btn("📊 统计",v->stats()));
-        row2.addView(btn("导出CSV",v->exportCsv()));
+        row2.addView(btn("导出Excel",v->exportXlsx()));
         row2.addView(btn("🤖 AI设置",v->aiSettings()));
         root.addView(row2);
         search=new EditText(this); search.setHint("搜索商家/类别/备注");
@@ -45,13 +45,18 @@ public class MainActivity extends Activity {
     Button btn(String t,View.OnClickListener l){ Button b=new Button(this); b.setText(t); b.setOnClickListener(l);
         b.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1)); return b; }
     void takePhoto(){
+      try{
         File dir=new File(getCacheDir(),"receipts"); dir.mkdirs();
         File f=new File(dir,"r"+System.currentTimeMillis()+".jpg"); photoPath=f.getAbsolutePath();
         photoUri=FileProvider.getUriForFile(this,"com.zhangqun.expensebook.fileprovider",f);
         Intent i=new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
         i.putExtra(MediaStore.EXTRA_OUTPUT,photoUri);
         i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivityForResult(i,1);
+      }catch(Exception e){
+        Toast.makeText(this,"打开相机失败: "+e.getMessage(),Toast.LENGTH_LONG).show();
+      }
     }
     void pickPhoto(){
         Intent i=new Intent(Intent.ACTION_PICK,MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
@@ -313,6 +318,80 @@ public class MainActivity extends Activity {
     void add(Map<String,double[]> map,String k,double t,double g,double biz){
         double[] a=map.computeIfAbsent(k,x->new double[3]); a[0]+=t;a[1]+=g;a[2]+=biz; }
     double parse(String s){ try{return Double.parseDouble(s);}catch(Exception e){return 0;} }
+
+    void exportXlsx(){
+        // 真 .xlsx：手写最小 Office Open XML，不引第三方库
+        try{
+            List<String[]> rows=new ArrayList<>();
+            rows.add(new String[]{"日期","时间","商家","地址","ABN","总额","GST","类别","付款方式","生意占比%","可抵GST","生意金额","明细","事由"});
+            for(Map<String,String> m:db.all("")){
+                double pct=parse(m.get("business_pct"))/100.0;
+                rows.add(new String[]{m.get("date"),m.get("time"),m.get("merchant"),
+                    m.getOrDefault("address",""),m.get("abn"),m.get("total"),m.get("gst"),
+                    m.get("category"),m.get("payment"),m.get("business_pct"),
+                    String.format(Locale.US,"%.2f",parse(m.get("gst"))*pct),
+                    String.format(Locale.US,"%.2f",parse(m.get("total"))*pct),
+                    m.get("items"),m.get("note")});
+            }
+            StringBuilder sheet=new StringBuilder();
+            sheet.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+              .append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>");
+            for(int r=0;r<rows.size();r++){
+                sheet.append("<row r=\"").append(r+1).append("\">");
+                String[] row=rows.get(r);
+                for(int c=0;c<row.length;c++){
+                    String ref=colName(c)+(r+1);
+                    String val=row[c]==null?"":row[c];
+                    boolean numeric=r>0 && (c==5||c==6||c==9||c==10||c==11);
+                    if(numeric) sheet.append("<c r=\"").append(ref).append("\"><v>")
+                        .append(val.length()==0?"0":val).append("</v></c>");
+                    else sheet.append("<c r=\"").append(ref).append("\" t=\"inlineStr\"><is><t>")
+                        .append(xmlEsc(val)).append("</t></is></c>");
+                }
+                sheet.append("</row>");
+            }
+            sheet.append("</sheetData></worksheet>");
+            File dir=new File(getCacheDir(),"receipts"); dir.mkdirs();
+            File out=new File(dir,"expenses.xlsx");
+            java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(new FileOutputStream(out));
+            zipEntry(z,"[Content_Types].xml","<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+              +"<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+              +"<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+              +"<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+              +"<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>"
+              +"<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/></Types>");
+            zipEntry(z,"_rels/.rels","<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+              +"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+              +"<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>");
+            zipEntry(z,"xl/workbook.xml","<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+              +"<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" "
+              +"xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">"
+              +"<sheets><sheet name=\"消费记录\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>");
+            zipEntry(z,"xl/_rels/workbook.xml.rels","<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+              +"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+              +"<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>");
+            zipEntry(z,"xl/worksheets/sheet1.xml",sheet.toString());
+            z.close();
+            Uri uri=FileProvider.getUriForFile(this,"com.zhangqun.expensebook.fileprovider",out);
+            Intent i=new Intent(Intent.ACTION_SEND);
+            i.setType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            i.putExtra(Intent.EXTRA_STREAM,uri);
+            i.putExtra(Intent.EXTRA_SUBJECT,"expenses.xlsx");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(i,"导出 Excel 给会计/邮箱"));
+        }catch(Exception e){
+            Toast.makeText(this,"导出失败: "+e.getMessage(),Toast.LENGTH_LONG).show();
+        }
+    }
+    void zipEntry(java.util.zip.ZipOutputStream z,String name,String content) throws Exception {
+        z.putNextEntry(new java.util.zip.ZipEntry(name));
+        z.write(content.getBytes("UTF-8")); z.closeEntry();
+    }
+    String colName(int c){ StringBuilder sb=new StringBuilder();
+        c++; while(c>0){ int m=(c-1)%26; sb.insert(0,(char)('A'+m)); c=(c-1)/26; }
+        return sb.toString(); }
+    String xmlEsc(String s){ return s.replace("&","&amp;").replace("<","&lt;")
+        .replace(">","&gt;").replace("\"","&quot;"); }
     void exportCsv(){
         StringBuilder sb=new StringBuilder("date,time,merchant,abn,total,gst,category,payment,business_pct,claimable_gst,business_amount,items,note\n");
         for(Map<String,String> m:db.all("")){
