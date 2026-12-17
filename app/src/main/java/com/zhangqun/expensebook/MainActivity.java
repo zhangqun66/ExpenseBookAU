@@ -45,6 +45,9 @@ public class MainActivity extends Activity {
         row2.addView(btn("导出Excel",v->exportXlsx()));
         row2.addView(btn("🤖 AI设置",v->aiSettings()));
         root.addView(row2);
+        LinearLayout row3=new LinearLayout(this);
+        row3.addView(btn("💬 问 Muse（查账/报税问题）",v->askMuse()));
+        root.addView(row3);
         search=new EditText(this); search.setHint("🔍 搜索商家/类别/备注");
         search.setBackground(roundBg("#FFFFFF",22)); search.setPadding(34,28,34,28);
         LinearLayout.LayoutParams qlp=new LinearLayout.LayoutParams(-1,-2);
@@ -114,26 +117,14 @@ public class MainActivity extends Activity {
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(img)
               .addOnSuccessListener(t->{ ocrText=t.getText();
                   showForm(ReceiptParser.parse(ocrText),null); })
-              .addOnFailureListener(e->Toast.makeText(this,"识别失败: "+e.getMessage(),Toast.LENGTH_LONG).show());
-        }catch(Exception e){ Toast.makeText(this,"读图失败",Toast.LENGTH_LONG).show(); }
+              .addOnFailureListener(e->{
+                  Toast.makeText(this,"OCR失败: "+e.getMessage(),Toast.LENGTH_LONG).show();
+                  showForm(new HashMap<>(),null); });
+        }catch(Exception e){
+            Toast.makeText(this,"OCR失败: "+e.getMessage(),Toast.LENGTH_LONG).show();
+            showForm(new HashMap<>(),null);
+        }
     }
-    void aiSettings(){
-        android.content.SharedPreferences p=AiReceipt.prefs(this);
-        LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(40,10,40,10);
-        EditText base=field(box,"AI地址",p.getString("base","https://apihub.agnes-ai.com/v1"));
-        EditText key=field(box,"AI Key (sk-...)",p.getString("key",""));
-        EditText model=field(box,"AI模型",p.getString("model","agnes-3.0-flash"));
-        new AlertDialog.Builder(this).setTitle("AI 识别设置（同 WebMonkey）").setView(box)
-          .setPositiveButton("保存",(d,w)->{
-              p.edit().putString("base",base.getText().toString().trim())
-                .putString("key",key.getText().toString().trim())
-                .putString("model",model.getText().toString().trim()).apply();
-              Toast.makeText(this,"已保存，拍小票将用 AI 识别",Toast.LENGTH_SHORT).show();
-          }).setNegativeButton("取消",null).show();
-    }
-    EditText field(LinearLayout p,String hint,String val){
-        EditText e=new EditText(this); e.setHint(hint); e.setText(val==null?"":val); p.addView(e); return e; }
     void showForm(Map<String,String> pre,Map<String,String> exist){
         Map<String,String> v=exist!=null?exist:(pre!=null?pre:new HashMap<>());
         ScrollView sv=new ScrollView(this); LinearLayout p=new LinearLayout(this);

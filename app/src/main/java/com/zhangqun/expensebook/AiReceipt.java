@@ -69,4 +69,32 @@ public class AiReceipt {
         while((n=in.read(buf))>0) bos.write(buf,0,n);
         return bos.toByteArray();
     }
+
+    // Muse 记账助手：带账目摘要回答问题
+    public static String chat(Context ctx,String summary,String question) throws Exception {
+        SharedPreferences sp=ctx.getSharedPreferences("ai",Context.MODE_PRIVATE);
+        String base=sp.getString("base","https://apihub.agnes-ai.com/v1");
+        String key=sp.getString("key","");
+        String model=sp.getString("model","agnes-3.0-flash");
+        JSONObject body=new JSONObject();
+        body.put("model",model); body.put("temperature",0.3);
+        JSONArray msgs=new JSONArray();
+        msgs.put(new JSONObject().put("role","system").put("content",
+            "你是 Muse，老张的记账助手，帮澳洲小生意者管消费记录、GST 和报税/BAS。"
+            +"用中文简短回答，金额带 $，数字必须按下面账目算，不要编造。账目:\n"+summary));
+        msgs.put(new JSONObject().put("role","user").put("content",question));
+        body.put("messages",msgs);
+        HttpURLConnection c=(HttpURLConnection)new URL(base+"/chat/completions").openConnection();
+        c.setRequestMethod("POST"); c.setDoOutput(true);
+        c.setConnectTimeout(30000); c.setReadTimeout(90000);
+        c.setRequestProperty("Content-Type","application/json");
+        c.setRequestProperty("Authorization","Bearer "+key);
+        try(OutputStream os=c.getOutputStream()){ os.write(body.toString().getBytes("UTF-8")); }
+        int code=c.getResponseCode();
+        InputStream is=code>=400?c.getErrorStream():c.getInputStream();
+        String resp=readAll(is);
+        if(code>=400) throw new Exception("HTTP "+code+" "+resp);
+        return new JSONObject(resp).getJSONArray("choices").getJSONObject(0)
+            .getJSONObject("message").getString("content").trim();
+    }
 }
