@@ -19,11 +19,28 @@ public class ReceiptParser {
         m.put("total",moneyNear(text,new String[]{"Sale Total","TOTAL AUD","Total","PURCHASE"}));
         String gst=moneyNear(text,new String[]{"GST total","GST"});
         if(gst.isEmpty()){
-            Matcher gm=Pattern.compile("GST[^0-9]{0,80}([0-9]+\\.[0-9]{2})",Pattern.CASE_INSENSITIVE|Pattern.DOTALL).matcher(text);
+            Matcher gm=Pattern.compile("GST[^$]{0,80}\\$\\s*([0-9]+\\.[0-9]{2})",Pattern.CASE_INSENSITIVE|Pattern.DOTALL).matcher(text);
             if(gm.find()) gst=gm.group(1);
         }
-        if(gst.isEmpty() && !m.getOrDefault("total","").isEmpty()){
-            try{ gst=String.format(Locale.US,"%.2f",Double.parseDouble(m.get("total"))/11.0); }catch(Exception ignored){}
+        // ML Kit 常把标签和金额分两栏读，标签后面跟不到金额。
+        // 兜底：所有 $ 金额里出现最多的是总额，接近总额/11 的是 GST。
+        if(m.getOrDefault("total","").isEmpty() || gst.isEmpty()){
+            Matcher am=Pattern.compile("\\$\\s*([0-9]+\\.[0-9]{2})").matcher(text);
+            Map<String,Integer> freq=new HashMap<>();
+            List<Double> amounts=new ArrayList<>();
+            while(am.find()){ freq.merge(am.group(1),1,Integer::sum);
+                amounts.add(Double.parseDouble(am.group(1))); }
+            String amountMode=""; int best=0;
+            for(Map.Entry<String,Integer> e:freq.entrySet())
+                if(e.getValue()>best){best=e.getValue();amountMode=e.getKey();}
+            if(m.getOrDefault("total","").isEmpty() && !amountMode.isEmpty())
+                m.put("total",amountMode);
+            if(gst.isEmpty() && !m.getOrDefault("total","").isEmpty()){
+                double tot=Double.parseDouble(m.get("total"));
+                for(double a:amounts)
+                    if(Math.abs(a-tot/11.0)<0.03){ gst=String.format(Locale.US,"%.2f",a); break; }
+                if(gst.isEmpty()) gst=String.format(Locale.US,"%.2f",tot/11.0);
+            }
         }
         m.put("gst",gst);
         String up=text.toUpperCase();
@@ -39,7 +56,7 @@ public class ReceiptParser {
     }
     static String moneyNear(String text,String[] keys){
         for(String k:keys){
-            Matcher mt=Pattern.compile(Pattern.quote(k)+"[^0-9$]{0,20}\\$?\\s*([0-9,]+\\.[0-9]{2})",
+            Matcher mt=Pattern.compile(Pattern.quote(k)+"[^0-9$\\n]{0,20}\\$\\s*([0-9,]+\\.[0-9]{2})",
                 Pattern.CASE_INSENSITIVE).matcher(text);
             if(mt.find()) return mt.group(1).replace(",","");
         }
