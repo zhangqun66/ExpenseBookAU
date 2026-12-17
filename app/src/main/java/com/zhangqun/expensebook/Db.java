@@ -4,13 +4,15 @@ import android.database.Cursor;
 import android.database.sqlite.*;
 import java.util.*;
 public class Db extends SQLiteOpenHelper {
-    public Db(Context c){ super(c,"expenses.db",null,1); }
+    public Db(Context c){ super(c,"expenses.db",null,2); }
     public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE expenses(id INTEGER PRIMARY KEY AUTOINCREMENT,"+
-        "merchant TEXT,abn TEXT,date TEXT,time TEXT,total REAL,gst REAL,category TEXT,"+
+        "merchant TEXT,address TEXT,abn TEXT,date TEXT,time TEXT,total REAL,gst REAL,category TEXT,"+
         "payment TEXT,business_pct INTEGER,items TEXT,note TEXT,photo TEXT,ocr TEXT,created INTEGER)");
     }
-    public void onUpgrade(SQLiteDatabase d,int o,int n){}
+    public void onUpgrade(SQLiteDatabase d,int o,int n){
+        if(o<2){ try{d.execSQL("ALTER TABLE expenses ADD COLUMN address TEXT");}catch(Exception ignored){} }
+    }
     public long save(ContentValues v,long id){
         SQLiteDatabase d=getWritableDatabase();
         if(id>0){ d.update("expenses",v,"id=?",new String[]{String.valueOf(id)}); return id; }

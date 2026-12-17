@@ -35,6 +35,7 @@ public class MainActivity extends Activity {
         LinearLayout row2=new LinearLayout(this);
         row2.addView(btn("📊 统计",v->stats()));
         row2.addView(btn("导出CSV",v->exportCsv()));
+        row2.addView(btn("🤖 AI设置",v->aiSettings()));
         root.addView(row2);
         search=new EditText(this); search.setHint("搜索商家/类别/备注");
         search.setOnEditorActionListener((v,a,e)->{refresh();return true;}); root.addView(search);
@@ -62,7 +63,26 @@ public class MainActivity extends Activity {
         Uri uri=req==1?photoUri:(data==null?null:data.getData());
         if(uri==null) return;
         photoPath=uri.toString();
-        Toast.makeText(this,"识别中…",Toast.LENGTH_SHORT).show();
+        if(AiReceipt.configured(this)){
+            Toast.makeText(this,"AI 识别中…",Toast.LENGTH_LONG).show();
+            new Thread(()->{
+                try{
+                    Map<String,String> m=AiReceipt.recognize(this,uri);
+                    ocrText=m.getOrDefault("ocr","");
+                    runOnUiThread(()->showForm(m,null));
+                }catch(Exception e){
+                    runOnUiThread(()->{
+                        Toast.makeText(this,"AI识别失败，转OCR: "+e.getMessage(),Toast.LENGTH_LONG).show();
+                        ocrFallback(uri);
+                    });
+                }
+            }).start();
+            return;
+        }
+        ocrFallback(uri);
+    }
+    void ocrFallback(Uri uri){
+        Toast.makeText(this,"OCR 识别中…",Toast.LENGTH_SHORT).show();
         try{
             InputImage img=InputImage.fromFilePath(this,uri);
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(img)
@@ -71,6 +91,21 @@ public class MainActivity extends Activity {
               .addOnFailureListener(e->Toast.makeText(this,"识别失败: "+e.getMessage(),Toast.LENGTH_LONG).show());
         }catch(Exception e){ Toast.makeText(this,"读图失败",Toast.LENGTH_LONG).show(); }
     }
+    void aiSettings(){
+        android.content.SharedPreferences p=AiReceipt.prefs(this);
+        LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(40,10,40,10);
+        EditText base=field(box,"AI地址",p.getString("base","https://apihub.agnes-ai.com/v1"));
+        EditText key=field(box,"AI Key (sk-...)",p.getString("key",""));
+        EditText model=field(box,"AI模型",p.getString("model","agnes-3.0-flash"));
+        new AlertDialog.Builder(this).setTitle("AI 识别设置（同 WebMonkey）").setView(box)
+          .setPositiveButton("保存",(d,w)->{
+              p.edit().putString("base",base.getText().toString().trim())
+                .putString("key",key.getText().toString().trim())
+                .putString("model",model.getText().toString().trim()).apply();
+              Toast.makeText(this,"已保存，拍小票将用 AI 识别",Toast.LENGTH_SHORT).show();
+          }).setNegativeButton("取消",null).show();
+    }
     EditText field(LinearLayout p,String hint,String val){
         EditText e=new EditText(this); e.setHint(hint); e.setText(val==null?"":val); p.addView(e); return e; }
     void showForm(Map<String,String> pre,Map<String,String> exist){
@@ -78,6 +113,7 @@ public class MainActivity extends Activity {
         ScrollView sv=new ScrollView(this); LinearLayout p=new LinearLayout(this);
         p.setOrientation(LinearLayout.VERTICAL); p.setPadding(30,10,30,10); sv.addView(p);
         EditText merchant=field(p,"商家名称",v.get("merchant"));
+        EditText address=field(p,"商家地址",v.get("address"));
         EditText abn=field(p,"商家 ABN",v.get("abn"));
         String today=new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(new Date());
         EditText date=field(p,"日期 yyyy-MM-dd",v.getOrDefault("date",today));
@@ -98,6 +134,7 @@ public class MainActivity extends Activity {
           .setPositiveButton("保存",(d,w)->{
               ContentValues cv=new ContentValues();
               cv.put("merchant",merchant.getText().toString().trim());
+              cv.put("address",address.getText().toString().trim());
               cv.put("abn",abn.getText().toString().trim());
               cv.put("date",date.getText().toString().trim());
               cv.put("time",time.getText().toString().trim());
@@ -133,7 +170,7 @@ public class MainActivity extends Activity {
         }catch(Exception ignored){}
         TextView t=new TextView(this); t.setTextSize(16);
         double pct=parse(m.get("business_pct"))/100.0;
-        t.setText("商家: "+m.get("merchant")+"\nABN: "+m.get("abn")
+        t.setText("商家: "+m.get("merchant")+"\n地址: "+m.getOrDefault("address","")+"\nABN: "+m.get("abn")
           +"\n日期: "+m.get("date")+" "+m.get("time")
           +"\n总额: $"+m.get("total")+"  GST: $"+m.get("gst")
           +"\n类别: "+m.get("category")+"  付款: "+m.get("payment")

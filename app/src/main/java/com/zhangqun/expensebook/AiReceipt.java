@@ -1,0 +1,72 @@
+package com.zhangqun.expensebook;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.*;
+import android.net.Uri;
+import android.util.Base64;
+import org.json.*;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+
+public class AiReceipt {
+    public static SharedPreferences prefs(Context c){
+        return c.getSharedPreferences("ai",Context.MODE_PRIVATE); }
+    public static boolean configured(Context c){
+        return prefs(c).getString("key","").length()>0; }
+    // 把小票照片直接发给 Agnes 多模态模型识别，返回字段 Map；失败抛异常
+    public static Map<String,String> recognize(Context ctx,Uri uri) throws Exception {
+        SharedPreferences p=prefs(ctx);
+        String base=p.getString("base","https://apihub.agnes-ai.com/v1");
+        String key=p.getString("key","");
+        String model=p.getString("model","agnes-3.0-flash");
+        Bitmap bm=BitmapFactory.decodeStream(ctx.getContentResolver().openInputStream(uri));
+        if(bm==null) throw new Exception("读不到图片");
+        int max=1400;
+        if(bm.getWidth()>max||bm.getHeight()>max){
+            float sc=(float)max/Math.max(bm.getWidth(),bm.getHeight());
+            bm=Bitmap.createScaledBitmap(bm,(int)(bm.getWidth()*sc),(int)(bm.getHeight()*sc),true);
+        }
+        ByteArrayOutputStream bos=new ByteArrayOutputStream();
+        bm.compress(Bitmap.CompressFormat.JPEG,80,bos);
+        String dataUri="data:image/jpeg;base64,"+Base64.encodeToString(bos.toByteArray(),Base64.NO_WRAP);
+        String prompt="这是澳洲小生意消费小票照片。仔细看图，提取信息，只输出一个 JSON 对象，不要解释，不要 markdown。"
+          +"字段: merchant(商家名), address(商家地址), abn, date(yyyy-MM-dd), time, total(总金额数字), gst(GST金额数字),"
+          +"payment(付款方式如 AMEX/VISA/CASH), items(消费明细，每行一项，含数量单价),"
+          +"category(从这些里选一个: 油费/车辆,材料/库存,工具设备,租金,水电网费,电话网络,保险,广告,办公用品,餐饮招待,外包/人工,维修保养,银行手续费,其他)。"
+          +"看不清的字段给空字符串。金额不要带 $ 号。";
+        JSONObject img=new JSONObject().put("type","image_url")
+            .put("image_url",new JSONObject().put("url",dataUri));
+        JSONObject txt=new JSONObject().put("type","text").put("text",prompt);
+        JSONArray content=new JSONArray().put(txt).put(img);
+        JSONObject msg=new JSONObject().put("role","user").put("content",content);
+        JSONObject body=new JSONObject().put("model",model)
+            .put("messages",new JSONArray().put(msg)).put("temperature",0.1);
+        HttpURLConnection conn=(HttpURLConnection)new URL(base+"/chat/completions").openConnection();
+        conn.setRequestMethod("POST"); conn.setConnectTimeout(30000); conn.setReadTimeout(90000);
+        conn.setRequestProperty("Content-Type","application/json");
+        conn.setRequestProperty("Authorization","Bearer "+key);
+        conn.setDoOutput(true);
+        conn.getOutputStream().write(body.toString().getBytes("UTF-8"));
+        int code=conn.getResponseCode();
+        InputStream in=code>=400?conn.getErrorStream():conn.getInputStream();
+        String resp=new String(readAll(in),"UTF-8");
+        if(code>=400) throw new Exception("AI HTTP "+code+" "+resp.substring(0,Math.min(200,resp.length())));
+        String text=new JSONObject(resp).getJSONArray("choices").getJSONObject(0)
+            .getJSONObject("message").getString("content");
+        int a=text.indexOf('{'),b=text.lastIndexOf('}');
+        if(a<0||b<=a) throw new Exception("AI 没返回 JSON");
+        JSONObject o=new JSONObject(text.substring(a,b+1));
+        Map<String,String> m=new HashMap<>();
+        for(String k:new String[]{"merchant","address","abn","date","time","total","gst","payment","items","category"})
+            m.put(k,o.optString(k,"").replace("$","").trim());
+        m.put("ocr","AI识别:\n"+text);
+        return m;
+    }
+    static byte[] readAll(InputStream in) throws Exception {
+        ByteArrayOutputStream bos=new ByteArrayOutputStream();
+        byte[] buf=new byte[8192]; int n;
+        while((n=in.read(buf))>0) bos.write(buf,0,n);
+        return bos.toByteArray();
+    }
+}
