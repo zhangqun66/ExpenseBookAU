@@ -1,0 +1,165 @@
+package com.zhangqun.expensebook;
+import android.app.*;
+import android.content.*;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.MediaStore;
+import android.view.View;
+import android.widget.*;
+import androidx.core.content.FileProvider;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.*;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+import java.io.*;
+import java.text.SimpleDateFormat;
+import java.util.*;
+
+public class MainActivity extends Activity {
+    Db db; LinearLayout listBox; EditText search;
+    Uri photoUri; String photoPath="", ocrText="";
+    static final String[] CATS={"油费/车辆","材料/库存","工具设备","租金","水电网费","电话网络","保险","广告","办公用品","餐饮招待","外包/人工","维修保养","银行手续费","其他"};
+    protected void onCreate(Bundle b){
+        super.onCreate(b); db=new Db(this);
+        ScrollView sv=new ScrollView(this); LinearLayout root=new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL); root.setPadding(24,24,24,24); sv.addView(root);
+        TextView title=new TextView(this); title.setText("生意消费记录（报税用）"); title.setTextSize(22); root.addView(title);
+        LinearLayout row=new LinearLayout(this);
+        row.addView(btn("📷 拍小票",v->takePhoto()));
+        row.addView(btn("🖼 选照片",v->pickPhoto()));
+        row.addView(btn("✍ 手工记",v->showForm(null,null)));
+        root.addView(row);
+        LinearLayout row2=new LinearLayout(this);
+        row2.addView(btn("📊 统计",v->stats()));
+        row2.addView(btn("导出CSV",v->exportCsv()));
+        root.addView(row2);
+        search=new EditText(this); search.setHint("搜索商家/类别/备注");
+        search.setOnEditorActionListener((v,a,e)->{refresh();return true;}); root.addView(search);
+        listBox=new LinearLayout(this); listBox.setOrientation(LinearLayout.VERTICAL); root.addView(listBox);
+        setContentView(sv); refresh();
+    }
+    Button btn(String t,View.OnClickListener l){ Button b=new Button(this); b.setText(t); b.setOnClickListener(l);
+        b.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1)); return b; }
+    void takePhoto(){
+        File dir=new File(getCacheDir(),"receipts"); dir.mkdirs();
+        File f=new File(dir,"r"+System.currentTimeMillis()+".jpg"); photoPath=f.getAbsolutePath();
+        photoUri=FileProvider.getUriForFile(this,"com.zhangqun.expensebook.fileprovider",f);
+        Intent i=new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        i.putExtra(MediaStore.EXTRA_OUTPUT,photoUri);
+        i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        startActivityForResult(i,1);
+    }
+    void pickPhoto(){
+        Intent i=new Intent(Intent.ACTION_PICK,MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+        startActivityForResult(i,2);
+    }
+    protected void onActivityResult(int req,int res,Intent data){
+        super.onActivityResult(req,res,data);
+        if(res!=RESULT_OK) return;
+        Uri uri=req==1?photoUri:(data==null?null:data.getData());
+        if(uri==null) return;
+        photoPath=uri.toString();
+        Toast.makeText(this,"识别中…",Toast.LENGTH_SHORT).show();
+        try{
+            InputImage img=InputImage.fromFilePath(this,uri);
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(img)
+              .addOnSuccessListener(t->{ ocrText=t.getText();
+                  showForm(ReceiptParser.parse(ocrText),null); })
+              .addOnFailureListener(e->Toast.makeText(this,"识别失败: "+e.getMessage(),Toast.LENGTH_LONG).show());
+        }catch(Exception e){ Toast.makeText(this,"读图失败",Toast.LENGTH_LONG).show(); }
+    }
+    EditText field(LinearLayout p,String hint,String val){
+        EditText e=new EditText(this); e.setHint(hint); e.setText(val==null?"":val); p.addView(e); return e; }
+    void showForm(Map<String,String> pre,Map<String,String> exist){
+        Map<String,String> v=exist!=null?exist:(pre!=null?pre:new HashMap<>());
+        ScrollView sv=new ScrollView(this); LinearLayout p=new LinearLayout(this);
+        p.setOrientation(LinearLayout.VERTICAL); p.setPadding(30,10,30,10); sv.addView(p);
+        EditText merchant=field(p,"商家名称",v.get("merchant"));
+        EditText abn=field(p,"商家 ABN",v.get("abn"));
+        String today=new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(new Date());
+        EditText date=field(p,"日期 yyyy-MM-dd",v.getOrDefault("date",today));
+        EditText time=field(p,"时间",v.get("time"));
+        EditText total=field(p,"总金额 $（含GST）",v.get("total"));
+        EditText gst=field(p,"GST 金额 $",v.get("gst"));
+        Spinner cat=new Spinner(this);
+        cat.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,CATS));
+        int ci=Arrays.asList(CATS).indexOf(v.getOrDefault("category","其他")); if(ci>=0)cat.setSelection(ci);
+        p.addView(cat);
+        EditText payment=field(p,"付款方式 AMEX/VISA/现金…",v.get("payment"));
+        EditText pct=field(p,"生意占比 %（报税抵扣比例）",v.getOrDefault("business_pct","100"));
+        EditText items=field(p,"消费明细（每行一项）",v.get("items"));
+        EditText note=field(p,"事由/备注（如：送货加油）",v.get("note"));
+        long id=exist==null?0:Long.parseLong(exist.get("id"));
+        AlertDialog.Builder bd=new AlertDialog.Builder(this)
+          .setTitle(id>0?"编辑消费":"记一笔消费").setView(sv)
+          .setPositiveButton("保存",(d,w)->{
+              ContentValues cv=new ContentValues();
+              cv.put("merchant",merchant.getText().toString().trim());
+              cv.put("abn",abn.getText().toString().trim());
+              cv.put("date",date.getText().toString().trim());
+              cv.put("time",time.getText().toString().trim());
+              cv.put("total",num(total)); cv.put("gst",num(gst));
+              cv.put("category",CATS[cat.getSelectedItemPosition()]);
+              cv.put("payment",payment.getText().toString().trim());
+              cv.put("business_pct",(int)num(pct));
+              cv.put("items",items.getText().toString().trim());
+              cv.put("note",note.getText().toString().trim());
+              cv.put("photo",photoPath); cv.put("ocr",ocrText);
+              cv.put("created",System.currentTimeMillis());
+              db.save(cv,id); refresh();
+              Toast.makeText(this,"已保存",Toast.LENGTH_SHORT).show();
+          }).setNegativeButton("取消",null);
+        if(id>0) bd.setNeutralButton("删除",(d,w)->{db.delete(id);refresh();});
+        bd.show();
+    }
+    double num(EditText e){ try{return Double.parseDouble(e.getText().toString().trim());}catch(Exception x){return 0;} }
+    void refresh(){
+        listBox.removeAllViews();
+        String q=search==null?"":search.getText().toString().trim();
+        for(Map<String,String> m:db.all(q)){
+            TextView t=new TextView(this); t.setPadding(8,14,8,14); t.setTextSize(16);
+            t.setText(m.get("date")+"  "+m.get("merchant")+"\n$"+m.get("total")+"  GST $"+m.get("gst")
+              +"  "+m.get("category")+"  生意"+m.get("business_pct")+"%"
+              +(m.get("note").isEmpty()?"":"\n"+m.get("note")));
+            t.setOnClickListener(v->showForm(null,m));
+            listBox.addView(t);
+        }
+    }
+    void stats(){
+        Map<String,double[]> byMonth=new TreeMap<>(),byCat=new TreeMap<>();
+        for(Map<String,String> m:db.all("")){
+            double total=parse(m.get("total")),gst=parse(m.get("gst"));
+            double pct=parse(m.get("business_pct"))/100.0;
+            String month=m.get("date").length()>=7?m.get("date").substring(0,7):"未知";
+            add(byMonth,month,total,gst*pct,total*pct);
+            add(byCat,m.get("category"),total,gst*pct,total*pct);
+        }
+        StringBuilder sb=new StringBuilder("按月（总额 / 可抵GST / 生意支出）\n");
+        byMonth.forEach((k,a)->sb.append(k).append(String.format(Locale.US,"  $%.2f / $%.2f / $%.2f\n",a[0],a[1],a[2])));
+        sb.append("\n按类别\n");
+        byCat.forEach((k,a)->sb.append(k).append(String.format(Locale.US,"  $%.2f / $%.2f / $%.2f\n",a[0],a[1],a[2])));
+        new AlertDialog.Builder(this).setTitle("统计（BAS/报税参考）").setMessage(sb.toString())
+          .setPositiveButton("好",null).show();
+    }
+    void add(Map<String,double[]> map,String k,double t,double g,double biz){
+        double[] a=map.computeIfAbsent(k,x->new double[3]); a[0]+=t;a[1]+=g;a[2]+=biz; }
+    double parse(String s){ try{return Double.parseDouble(s);}catch(Exception e){return 0;} }
+    void exportCsv(){
+        StringBuilder sb=new StringBuilder("date,time,merchant,abn,total,gst,category,payment,business_pct,claimable_gst,business_amount,items,note\n");
+        for(Map<String,String> m:db.all("")){
+            double pct=parse(m.get("business_pct"))/100.0;
+            sb.append(csv(m.get("date"))).append(',').append(csv(m.get("time"))).append(',')
+              .append(csv(m.get("merchant"))).append(',').append(csv(m.get("abn"))).append(',')
+              .append(m.get("total")).append(',').append(m.get("gst")).append(',')
+              .append(csv(m.get("category"))).append(',').append(csv(m.get("payment"))).append(',')
+              .append(m.get("business_pct")).append(',')
+              .append(String.format(Locale.US,"%.2f",parse(m.get("gst"))*pct)).append(',')
+              .append(String.format(Locale.US,"%.2f",parse(m.get("total"))*pct)).append(',')
+              .append(csv(m.get("items"))).append(',').append(csv(m.get("note"))).append('\n');
+        }
+        Intent i=new Intent(Intent.ACTION_SEND); i.setType("text/csv");
+        i.putExtra(Intent.EXTRA_SUBJECT,"expenses.csv"); i.putExtra(Intent.EXTRA_TEXT,sb.toString());
+        startActivity(Intent.createChooser(i,"导出 CSV 给会计/邮箱"));
+    }
+    String csv(String s){ return "\""+(s==null?"":s.replace("\"","\"\""))+"\""; }
+}
