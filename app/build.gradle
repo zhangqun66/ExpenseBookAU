@@ -16,3 +16,10 @@ dependencies {
     implementation 'androidx.core:core:1.13.1'
 }
 // androidx core for FileProvider (added below via dependencies block in MainActivity build)
+configurations.all {
+    resolutionStrategy {
+        force 'org.jetbrains.kotlin:kotlin-stdlib:1.8.22'
+        force 'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22'
+        force 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
+    }
+}
