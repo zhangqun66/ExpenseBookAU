@@ -33,7 +33,7 @@ public class AiReceipt {
         String prompt="这是澳洲小生意消费小票照片。仔细看图，提取信息，只输出一个 JSON 对象，不要解释，不要 markdown。"
           +"字段: merchant(商家名), address(商家地址), abn, date(yyyy-MM-dd), time, total(总金额数字), gst(GST金额数字),"
           +"payment(付款方式如 AMEX/VISA/CASH), items(消费明细，每行一项，含数量单价),"
-          +"category(从这些里选一个: 油费/车辆,材料/库存,工具设备,租金,水电网费,电话网络,保险,广告,办公用品,餐饮招待,外包/人工,维修保养,银行手续费,其他)。"
+          +"category(从这些里选一个: Accountancy,Cost of goods sold ( purchase),Advertising,Bank Fees & Charges,Cleaning,Computer Expense,Depreciation,Directors Fees,Directors Salaries,Donations,Electricity & Gas,Fees & Charges,Filing Fees (ASIC),Fines,Freight and couriers,General Expenses,Hire Purchase Charges,Home Office,Insurance,Interest,Journals & Periodicals,Legal Fees,Management Fees,Materials & Supplies,Motor Vehicle Expense,Postage,Printing & Stationary,Rent,Registration & Insurance,Repairs & Maintenance,Salaries - Ordinary,Salaries - Associated Persons,Staff Training,Subscriptions / membership,Superannuation - Ordinary,Superannuation - Associated Persons,Telephone,Travel, Accommodation & Conference,Workcover,Rental Expenses,Others)。"
           +"看不清的字段给空字符串。金额不要带 $ 号。";
         JSONObject img=new JSONObject().put("type","image_url")
             .put("image_url",new JSONObject().put("url",dataUri));

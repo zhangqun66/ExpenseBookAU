@@ -21,7 +21,7 @@ import java.util.*;
 public class MainActivity extends Activity {
     Db db; LinearLayout listBox; EditText search;
     Uri photoUri; String photoPath="", ocrText="";
-    static final String[] CATS={"油费/车辆","材料/库存","工具设备","租金","水电网费","电话网络","保险","广告","办公用品","餐饮招待","外包/人工","维修保养","银行手续费","其他"};
+    static final String[] CATS={"Accountancy","Cost of goods sold ( purchase)","Advertising","Bank Fees & Charges","Cleaning","Computer Expense","Depreciation","Directors Fees","Directors Salaries","Donations","Electricity & Gas","Fees & Charges","Filing Fees (ASIC)","Fines","Freight and couriers","General Expenses","Hire Purchase Charges","Home Office","Insurance","Interest","Journals & Periodicals","Legal Fees","Management Fees","Materials & Supplies","Motor Vehicle Expense","Postage","Printing & Stationary","Rent","Registration & Insurance","Repairs & Maintenance","Salaries - Ordinary","Salaries - Associated Persons","Staff Training","Subscriptions / membership","Superannuation - Ordinary","Superannuation - Associated Persons","Telephone","Travel, Accommodation & Conference","Workcover","Rental Expenses","Others"};
     protected void onCreate(Bundle b){
         super.onCreate(b); db=new Db(this);
         ScrollView sv=new ScrollView(this); LinearLayout root=new LinearLayout(this);
@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
         EditText gst=field(p,"GST 金额 $",v.get("gst"));
         Spinner cat=new Spinner(this);
         cat.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,CATS));
-        int ci=Arrays.asList(CATS).indexOf(v.getOrDefault("category","其他")); if(ci>=0)cat.setSelection(ci);
+        int ci=Arrays.asList(CATS).indexOf(v.getOrDefault("category","Others")); if(ci>=0)cat.setSelection(ci);
         p.addView(cat);
         EditText payment=field(p,"付款方式 AMEX/VISA/现金…",v.get("payment"));
         EditText pct=field(p,"生意占比 %（报税抵扣比例）",v.getOrDefault("business_pct","100"));
@@ -260,7 +260,7 @@ public class MainActivity extends Activity {
                 String date=m.getOrDefault("date","");
                 String key;
                 int sel=mode.getSelectedItemPosition();
-                if(sel==3) key=m.getOrDefault("category","其他");
+                if(sel==3) key=m.getOrDefault("category","Others");
                 else if(date.length()>=7){
                     int y=Integer.parseInt(date.substring(0,4));
                     int mo=Integer.parseInt(date.substring(5,7));
