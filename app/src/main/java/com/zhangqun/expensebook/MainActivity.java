@@ -3,6 +3,8 @@ import android.app.*;
 import android.content.*;
 import android.graphics.BitmapFactory;
 import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.net.Uri;
@@ -19,14 +21,20 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public class MainActivity extends Activity {
-    Db db; LinearLayout listBox; EditText search;
+    Db db; LinearLayout listBox; EditText search; TextView summaryView;
     Uri photoUri; String photoPath="", ocrText="";
     static final String[] CATS={"Accountancy","Cost of goods sold ( purchase)","Advertising","Bank Fees & Charges","Cleaning","Computer Expense","Depreciation","Directors Fees","Directors Salaries","Donations","Electricity & Gas","Fees & Charges","Filing Fees (ASIC)","Fines","Freight and couriers","General Expenses","Hire Purchase Charges","Home Office","Insurance","Interest","Journals & Periodicals","Legal Fees","Management Fees","Materials & Supplies","Motor Vehicle Expense","Postage","Printing & Stationary","Rent","Registration & Insurance","Repairs & Maintenance","Salaries - Ordinary","Salaries - Associated Persons","Staff Training","Subscriptions / membership","Superannuation - Ordinary","Superannuation - Associated Persons","Telephone","Travel, Accommodation & Conference","Workcover","Rental Expenses","Others"};
     protected void onCreate(Bundle b){
         super.onCreate(b); db=new Db(this);
-        ScrollView sv=new ScrollView(this); LinearLayout root=new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL); root.setPadding(24,24,24,24); sv.addView(root);
-        TextView title=new TextView(this); title.setText("生意消费记录（报税用）"); title.setTextSize(22); root.addView(title);
+        ScrollView sv=new ScrollView(this); sv.setBackgroundColor(Color.parseColor("#F2F4F7"));
+        LinearLayout root=new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL); root.setPadding(36,30,36,36); sv.addView(root);
+        summaryView=new TextView(this); summaryView.setTextColor(Color.WHITE);
+        summaryView.setTextSize(16); summaryView.setPadding(40,34,40,34);
+        summaryView.setBackground(roundBg("#0E7C66",28));
+        LinearLayout.LayoutParams slp=new LinearLayout.LayoutParams(-1,-2);
+        slp.bottomMargin=28; summaryView.setLayoutParams(slp);
+        root.addView(summaryView);
         LinearLayout row=new LinearLayout(this);
         row.addView(btn("📷 拍小票",v->takePhoto()));
         row.addView(btn("🖼 选照片",v->pickPhoto()));
@@ -37,13 +45,26 @@ public class MainActivity extends Activity {
         row2.addView(btn("导出Excel",v->exportXlsx()));
         row2.addView(btn("🤖 AI设置",v->aiSettings()));
         root.addView(row2);
-        search=new EditText(this); search.setHint("搜索商家/类别/备注");
+        search=new EditText(this); search.setHint("🔍 搜索商家/类别/备注");
+        search.setBackground(roundBg("#FFFFFF",22)); search.setPadding(34,28,34,28);
+        LinearLayout.LayoutParams qlp=new LinearLayout.LayoutParams(-1,-2);
+        qlp.setMargins(6,16,6,20); search.setLayoutParams(qlp);
         search.setOnEditorActionListener((v,a,e)->{refresh();return true;}); root.addView(search);
         listBox=new LinearLayout(this); listBox.setOrientation(LinearLayout.VERTICAL); root.addView(listBox);
         setContentView(sv); refresh();
     }
-    Button btn(String t,View.OnClickListener l){ Button b=new Button(this); b.setText(t); b.setOnClickListener(l);
-        b.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1)); return b; }
+    GradientDrawable roundBg(String color,int radius){
+        GradientDrawable g=new GradientDrawable();
+        g.setColor(Color.parseColor(color)); g.setCornerRadius(radius); return g; }
+    Button btn(String t,View.OnClickListener l){
+        Button b=new Button(this); b.setText(t); b.setOnClickListener(l);
+        b.setTextSize(15); b.setAllCaps(false);
+        boolean primary=t.contains("拍小票");
+        b.setTextColor(primary?Color.WHITE:Color.parseColor("#123332"));
+        b.setBackground(roundBg(primary?"#0E7C66":"#FFFFFF",22));
+        b.setPadding(8,26,8,26);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
+        lp.setMargins(6,6,6,6); b.setLayoutParams(lp); return b; }
     void takePhoto(){
       try{
         File dir=new File(getCacheDir(),"receipts"); dir.mkdirs();
@@ -235,13 +256,54 @@ public class MainActivity extends Activity {
     void refresh(){
         listBox.removeAllViews();
         String q=search==null?"":search.getText().toString().trim();
+        // 本月汇总卡
+        String month=new SimpleDateFormat("yyyy-MM",Locale.US).format(new Date());
+        double mTotal=0,mGst=0; int mCount=0;
+        for(Map<String,String> m:db.all("")){
+            if(m.getOrDefault("date","").startsWith(month)){
+                mCount++; mTotal+=parse(m.get("total"));
+                mGst+=parse(m.get("gst"))*parse(m.get("business_pct"))/100.0;
+            }
+        }
+        if(summaryView!=null) summaryView.setText(
+            "本月支出  $"+String.format(Locale.US,"%.2f",mTotal)
+            +"\n可抵 GST  $"+String.format(Locale.US,"%.2f",mGst)
+            +"    共 "+mCount+" 笔");
         for(Map<String,String> m:db.all(q)){
-            TextView t=new TextView(this); t.setPadding(8,14,8,14); t.setTextSize(16);
-            t.setText(m.get("date")+"  "+m.get("merchant")+"\n$"+m.get("total")+"  GST $"+m.get("gst")
-              +"  "+m.get("category")+"  生意"+m.get("business_pct")+"%"
-              +(m.get("note").isEmpty()?"":"\n"+m.get("note")));
-            t.setOnClickListener(v->showDetail(m));
-            listBox.addView(t);
+            LinearLayout card=new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(roundBg("#FFFFFF",24));
+            card.setPadding(36,28,36,28);
+            LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(-1,-2);
+            clp.setMargins(6,8,6,8); card.setLayoutParams(clp);
+            LinearLayout top=new LinearLayout(this);
+            TextView name=new TextView(this);
+            name.setText(m.get("merchant")); name.setTextSize(17);
+            name.setTextColor(Color.parseColor("#14201E"));
+            name.setTypeface(null,android.graphics.Typeface.BOLD);
+            name.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+            TextView amt=new TextView(this);
+            amt.setText("$"+m.get("total")); amt.setTextSize(17);
+            amt.setTextColor(Color.parseColor("#0E7C66"));
+            amt.setTypeface(null,android.graphics.Typeface.BOLD);
+            top.addView(name); top.addView(amt); card.addView(top);
+            TextView sub=new TextView(this);
+            sub.setText(m.get("date")+"  ·  GST $"+m.get("gst")+"  ·  生意"+m.get("business_pct")+"%");
+            sub.setTextColor(Color.parseColor("#6B7A76")); sub.setTextSize(13);
+            sub.setPadding(0,8,0,0); card.addView(sub);
+            TextView chip=new TextView(this);
+            chip.setText(m.get("category")); chip.setTextSize(12);
+            chip.setTextColor(Color.parseColor("#0E7C66"));
+            chip.setBackground(roundBg("#E3F2EE",16)); chip.setPadding(20,6,20,6);
+            LinearLayout.LayoutParams chlp=new LinearLayout.LayoutParams(-2,-2);
+            chlp.topMargin=14; chip.setLayoutParams(chlp); card.addView(chip);
+            if(!m.getOrDefault("note","").isEmpty()){
+                TextView note=new TextView(this); note.setText(m.get("note"));
+                note.setTextColor(Color.parseColor("#6B7A76")); note.setTextSize(13);
+                note.setPadding(0,10,0,0); card.addView(note);
+            }
+            card.setOnClickListener(v->showDetail(m));
+            listBox.addView(card);
         }
     }
     void stats(){
