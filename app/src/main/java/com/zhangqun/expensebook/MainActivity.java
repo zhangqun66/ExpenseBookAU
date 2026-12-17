@@ -2,6 +2,9 @@ package com.zhangqun.expensebook;
 import android.app.*;
 import android.content.*;
 import android.graphics.BitmapFactory;
+import android.graphics.Bitmap;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
@@ -106,11 +109,63 @@ public class MainActivity extends Activity {
               cv.put("note",note.getText().toString().trim());
               cv.put("photo",photoPath); cv.put("ocr",ocrText);
               cv.put("created",System.currentTimeMillis());
-              db.save(cv,id); refresh();
+              db.save(cv,id); copyPhotoByDate(date.getText().toString().trim(),merchant.getText().toString().trim()); refresh();
               Toast.makeText(this,"已保存",Toast.LENGTH_SHORT).show();
           }).setNegativeButton("取消",null);
         if(id>0) bd.setNeutralButton("删除",(d,w)->{db.delete(id);refresh();});
         bd.show();
+    }
+
+    void showDetail(Map<String,String> m){
+        ScrollView sv=new ScrollView(this); LinearLayout p=new LinearLayout(this);
+        p.setOrientation(LinearLayout.VERTICAL); p.setPadding(30,10,30,10); sv.addView(p);
+        try{
+            Bitmap bm=null;
+            String ph=m.getOrDefault("photo","");
+            if(ph.startsWith("content://")) bm=MediaStore.Images.Media.getBitmap(getContentResolver(),Uri.parse(ph));
+            else if(ph.length()>0) bm=BitmapFactory.decodeFile(ph);
+            if(bm!=null){ ImageView iv=new ImageView(this); iv.setImageBitmap(bm);
+                iv.setAdjustViewBounds(true); p.addView(iv); }
+        }catch(Exception ignored){}
+        TextView t=new TextView(this); t.setTextSize(16);
+        double pct=parse(m.get("business_pct"))/100.0;
+        t.setText("商家: "+m.get("merchant")+"\nABN: "+m.get("abn")
+          +"\n日期: "+m.get("date")+" "+m.get("time")
+          +"\n总额: $"+m.get("total")+"  GST: $"+m.get("gst")
+          +"\n类别: "+m.get("category")+"  付款: "+m.get("payment")
+          +"\n生意占比: "+m.get("business_pct")+"%  可抵GST: $"+String.format(Locale.US,"%.2f",parse(m.get("gst"))*pct)
+          +"\n明细:\n"+m.get("items")+"\n事由: "+m.get("note")
+          +"\n\n--- OCR 原文 ---\n"+m.getOrDefault("ocr",""));
+        p.addView(t);
+        new AlertDialog.Builder(this).setTitle("消费详情").setView(sv)
+          .setPositiveButton("编辑",(d,w)->showForm(null,m))
+          .setNegativeButton("关闭",null).show();
+    }
+    void copyPhotoByDate(String date,String merchant){
+        // 小票图片按识别日期存到 Download/ExpenseBook/yyyy-MM-dd/商家.jpg
+        try{
+            if(photoPath==null||photoPath.length()==0) return;
+            InputStream in=photoPath.startsWith("content://")
+                ? getContentResolver().openInputStream(Uri.parse(photoPath))
+                : new FileInputStream(photoPath);
+            if(in==null) return;
+            String name=(merchant.length()>0?merchant:"receipt").replaceAll("[^A-Za-z0-9._-]","_")
+                +"_"+System.currentTimeMillis()+".jpg";
+            ContentValues cv=new ContentValues();
+            cv.put(MediaStore.Downloads.DISPLAY_NAME,name);
+            cv.put(MediaStore.Downloads.MIME_TYPE,"image/jpeg");
+            cv.put(MediaStore.Downloads.RELATIVE_PATH,
+                Environment.DIRECTORY_DOWNLOADS+"/ExpenseBook/"+date);
+            Uri out=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,cv);
+            if(out==null) return;
+            OutputStream os=getContentResolver().openOutputStream(out);
+            byte[] buf=new byte[8192]; int n;
+            while((n=in.read(buf))>0) os.write(buf,0,n);
+            os.close(); in.close();
+            Toast.makeText(this,"图片已存 Download/ExpenseBook/"+date,Toast.LENGTH_SHORT).show();
+        }catch(Exception e){
+            Toast.makeText(this,"图片保存失败: "+e.getMessage(),Toast.LENGTH_LONG).show();
+        }
     }
     double num(EditText e){ try{return Double.parseDouble(e.getText().toString().trim());}catch(Exception x){return 0;} }
     void refresh(){
@@ -121,7 +176,7 @@ public class MainActivity extends Activity {
             t.setText(m.get("date")+"  "+m.get("merchant")+"\n$"+m.get("total")+"  GST $"+m.get("gst")
               +"  "+m.get("category")+"  生意"+m.get("business_pct")+"%"
               +(m.get("note").isEmpty()?"":"\n"+m.get("note")));
-            t.setOnClickListener(v->showForm(null,m));
+            t.setOnClickListener(v->showDetail(m));
             listBox.addView(t);
         }
     }
