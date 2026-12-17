@@ -240,20 +240,75 @@ public class MainActivity extends Activity {
         }
     }
     void stats(){
-        Map<String,double[]> byMonth=new TreeMap<>(),byCat=new TreeMap<>();
-        for(Map<String,String> m:db.all("")){
-            double total=parse(m.get("total")),gst=parse(m.get("gst"));
-            double pct=parse(m.get("business_pct"))/100.0;
-            String month=m.get("date").length()>=7?m.get("date").substring(0,7):"未知";
-            add(byMonth,month,total,gst*pct,total*pct);
-            add(byCat,m.get("category"),total,gst*pct,total*pct);
-        }
-        StringBuilder sb=new StringBuilder("按月（总额 / 可抵GST / 生意支出）\n");
-        byMonth.forEach((k,a)->sb.append(k).append(String.format(Locale.US,"  $%.2f / $%.2f / $%.2f\n",a[0],a[1],a[2])));
-        sb.append("\n按类别\n");
-        byCat.forEach((k,a)->sb.append(k).append(String.format(Locale.US,"  $%.2f / $%.2f / $%.2f\n",a[0],a[1],a[2])));
-        new AlertDialog.Builder(this).setTitle("统计（BAS/报税参考）").setMessage(sb.toString())
+        // 表格统计：下拉选 按月/按季/按年/按类型
+        LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(24,10,24,10);
+        Spinner mode=new Spinner(this);
+        String[] modes={"按月","按季（BAS）","按年","按类型"};
+        mode.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,modes));
+        box.addView(mode);
+        ScrollView sv=new ScrollView(this);
+        TableLayout table=new TableLayout(this);
+        table.setStretchAllColumns(true);
+        sv.addView(table); box.addView(sv);
+        Runnable rebuild=()->{
+            table.removeAllViews();
+            Map<String,double[]> agg=new TreeMap<>();
+            for(Map<String,String> m:db.all("")){
+                double total=parse(m.get("total")),gst=parse(m.get("gst"));
+                double pct=parse(m.get("business_pct"))/100.0;
+                String date=m.getOrDefault("date","");
+                String key;
+                int sel=mode.getSelectedItemPosition();
+                if(sel==3) key=m.getOrDefault("category","其他");
+                else if(date.length()>=7){
+                    int y=Integer.parseInt(date.substring(0,4));
+                    int mo=Integer.parseInt(date.substring(5,7));
+                    if(sel==0) key=date.substring(0,7);
+                    else if(sel==2) key=String.valueOf(y);
+                    else { // 澳洲财年季: Q1 7-9月 Q2 10-12月 Q3 1-3月 Q4 4-6月
+                        int fy=mo>=7?y+1:y;
+                        int q=mo>=7?1:(mo>=10?2:2);
+                        q=(mo>=7&&mo<=9)?1:(mo>=10)?2:(mo<=3)?3:4;
+                        key=fy+"财年Q"+q;
+                    }
+                } else key="未知日期";
+                double[] a=agg.computeIfAbsent(key,x->new double[4]);
+                a[0]+=1; a[1]+=total; a[2]+=gst*pct; a[3]+=total*pct;
+            }
+            table.addView(statRow(new String[]{"期间","笔数","总额","可抵GST","生意支出"},true));
+            double[] sum=new double[4];
+            for(Map.Entry<String,double[]> e:agg.entrySet()){
+                double[] a=e.getValue();
+                for(int i=0;i<4;i++) sum[i]+=a[i];
+                table.addView(statRow(new String[]{e.getKey(),
+                    String.valueOf((int)a[0]),
+                    String.format(Locale.US,"%.2f",a[1]),
+                    String.format(Locale.US,"%.2f",a[2]),
+                    String.format(Locale.US,"%.2f",a[3])},false));
+            }
+            table.addView(statRow(new String[]{"合计",String.valueOf((int)sum[0]),
+                String.format(Locale.US,"%.2f",sum[1]),
+                String.format(Locale.US,"%.2f",sum[2]),
+                String.format(Locale.US,"%.2f",sum[3])},true));
+        };
+        mode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(AdapterView<?> p,View v,int i,long id){ rebuild.run(); }
+            public void onNothingSelected(AdapterView<?> p){}
+        });
+        rebuild.run();
+        new AlertDialog.Builder(this).setTitle("统计（报税/BAS）").setView(box)
           .setPositiveButton("好",null).show();
+    }
+    TableRow statRow(String[] cells,boolean bold){
+        TableRow r=new TableRow(this);
+        for(String c:cells){
+            TextView t=new TextView(this); t.setText(c); t.setPadding(10,8,10,8);
+            t.setTextSize(14);
+            if(bold) t.setTypeface(null,android.graphics.Typeface.BOLD);
+            r.addView(t);
+        }
+        return r;
     }
     void add(Map<String,double[]> map,String k,double t,double g,double biz){
         double[] a=map.computeIfAbsent(k,x->new double[3]); a[0]+=t;a[1]+=g;a[2]+=biz; }
