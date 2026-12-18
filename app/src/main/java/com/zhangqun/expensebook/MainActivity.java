@@ -260,15 +260,33 @@ public class MainActivity extends Activity {
               cv.put("note",note.getText().toString().trim());
               cv.put("photo",photoPath); cv.put("ocr",ocrText);
               cv.put("created",System.currentTimeMillis());
+              if(id==0){
+                  Map<String,String> dup=db.findDuplicate(
+                      date.getText().toString().trim(),time.getText().toString().trim(),
+                      merchant.getText().toString().trim(),num(total));
+                  if(dup!=null){
+                      new AlertDialog.Builder(this).setTitle("⚠ 重复小票")
+                        .setMessage("数据库里已有同一张：\n"+dup.get("date")+" "+dup.get("time")
+                          +"\n"+dup.get("merchant")+"  $"+dup.get("total")
+                          +"\n日期、时间、商家、金额都一样，不会重复保存。")
+                        .setPositiveButton("知道了",null)
+                        .setNegativeButton("仍然保存",(dd,ww)->doSave(cv,id,date,merchant))
+                        .show();
+                      return;
+                  }
+              }
+              doSave(cv,id,date,merchant);
+          }).setNegativeButton("取消",null);
+        if(id>0) bd.setNeutralButton("删除",(d,w)->confirmDelete(exist));
+        bd.show();
+    }
+    void doSave(ContentValues cv,long id,EditText date,EditText merchant){
               long rowId=db.save(cv,id);
               String savedPhoto=copyPhotoByDate(date.getText().toString().trim(),merchant.getText().toString().trim());
               if(savedPhoto.length()>0){ ContentValues pv=new ContentValues();
                   pv.put("photo",savedPhoto); db.save(pv,rowId); }
               refresh();
               Toast.makeText(this,"已保存",Toast.LENGTH_SHORT).show();
-          }).setNegativeButton("取消",null);
-        if(id>0) bd.setNeutralButton("删除",(d,w)->confirmDelete(exist));
-        bd.show();
     }
 
     void showDetail(Map<String,String> m){

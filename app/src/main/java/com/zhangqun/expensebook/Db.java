@@ -18,6 +18,19 @@ public class Db extends SQLiteOpenHelper {
         if(id>0){ d.update("expenses",v,"id=?",new String[]{String.valueOf(id)}); return id; }
         return d.insert("expenses",null,v);
     }
+    public Map<String,String> findDuplicate(String date,String time,String merchant,double total){
+        // 同日期+同时间+同商家+同金额 = 同一张小票重复扫描
+        if(date==null||date.isEmpty()||time==null||time.isEmpty()) return null;
+        Cursor c=getReadableDatabase().rawQuery(
+          "SELECT * FROM expenses WHERE date=? AND time=? AND merchant=? AND ABS(total-?)<0.005",
+          new String[]{date,time,merchant,String.valueOf(total)});
+        Map<String,String> out=null;
+        if(c.moveToNext()){
+            out=new HashMap<>();
+            for(int i=0;i<c.getColumnCount();i++) out.put(c.getColumnName(i),c.getString(i));
+        }
+        c.close(); return out;
+    }
     public void delete(long id){ getWritableDatabase().delete("expenses","id=?",new String[]{String.valueOf(id)}); }
     public List<Map<String,String>> all(String q){
         List<Map<String,String>> out=new ArrayList<>();
