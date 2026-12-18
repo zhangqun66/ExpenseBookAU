@@ -473,30 +473,12 @@ public class MainActivity extends Activity {
             List<String> cl=new ArrayList<>(); List<Double> cv2=new ArrayList<>();
             for(Map.Entry<String,double[]> e:agg.entrySet()){ cl.add(e.getKey()); cv2.add(e.getValue()[1]); }
             chart.setData(cl,cv2);
-            // 饼图：本月各类型占比
-            String ym=new java.text.SimpleDateFormat("yyyy-MM",Locale.US).format(new java.util.Date());
-            boolean has=false;
-            for(Map<String,String> m:db.all("")) if(Db.normDate(m.get("date")).startsWith(ym)) has=true;
-            if(!has){
-                String latest="";
-                for(Map<String,String> m:db.all("")){
-                    String d=Db.normDate(m.get("date"));
-                    if(d.length()>=7&&d.substring(0,7).compareTo(latest)>0) latest=d.substring(0,7);
-                }
-                if(!latest.isEmpty()) ym=latest;
-            }
-            Map<String,Double> byCat=new TreeMap<>();
-            for(Map<String,String> m:db.all("")){
-                if(Db.normDate(m.get("date")).startsWith(ym)){
-                    String cat=m.getOrDefault("category","Others");
-                    byCat.put(cat,byCat.getOrDefault(cat,0.0)+parse(m.get("total")));
-                }
-            }
-            List<Map.Entry<String,Double>> es=new ArrayList<>(byCat.entrySet());
-            Collections.sort(es,(x,y)->Double.compare(y.getValue(),x.getValue()));
+            // 饼图和柱状图同口径：跟下拉选择走
+            List<Map.Entry<String,double[]>> es=new ArrayList<>(agg.entrySet());
+            Collections.sort(es,(x,y)->Double.compare(y.getValue()[1],x.getValue()[1]));
             List<String> pl=new ArrayList<>(); List<Double> pv=new ArrayList<>();
-            for(Map.Entry<String,Double> e:es){ pl.add(e.getKey()); pv.add(e.getValue()); }
-            pie.setData(ym+" 类型占比",pl,pv);
+            for(Map.Entry<String,double[]> e:es){ pl.add(e.getKey()); pv.add(e.getValue()[1]); }
+            pie.setData(modes[mode.getSelectedItemPosition()]+" 占比",pl,pv);
             table.addView(statRow(new String[]{"合计",String.valueOf((int)sum[0]),
                 String.format(Locale.US,"%.2f",sum[1]),
                 String.format(Locale.US,"%.2f",sum[2]),
