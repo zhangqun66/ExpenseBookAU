@@ -21,7 +21,7 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public class MainActivity extends Activity {
-    Db db; LinearLayout listBox; EditText search; TextView summaryView;
+    Db db; LinearLayout listBox; EditText search; TextView summaryView; TextView listTitle;
     Uri photoUri; String photoPath="", ocrText="";
     static final String[] CATS={"Accountancy","Cost of goods sold ( purchase)","Advertising","Bank Fees & Charges","Cleaning","Computer Expense","Depreciation","Directors Fees","Directors Salaries","Donations","Electricity & Gas","Fees & Charges","Filing Fees (ASIC)","Fines","Freight and couriers","General Expenses","Hire Purchase Charges","Home Office","Insurance","Interest","Journals & Periodicals","Legal Fees","Management Fees","Materials & Supplies","Motor Vehicle Expense","Postage","Printing & Stationary","Rent","Registration & Insurance","Repairs & Maintenance","Salaries - Ordinary","Salaries - Associated Persons","Staff Training","Subscriptions / membership","Superannuation - Ordinary","Superannuation - Associated Persons","Telephone","Travel, Accommodation & Conference","Workcover","Rental Expenses","Others"};
     protected void onCreate(Bundle b){
@@ -53,6 +53,14 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams qlp=new LinearLayout.LayoutParams(-1,-2);
         qlp.setMargins(6,16,6,20); search.setLayoutParams(qlp);
         search.setOnEditorActionListener((v,a,e)->{refresh();return true;}); root.addView(search);
+        LinearLayout browseRow=new LinearLayout(this);
+        listTitle=new TextView(this); listTitle.setText("全部记录");
+        listTitle.setTextSize(17); listTitle.setTextColor(Color.parseColor("#14201E"));
+        listTitle.setTypeface(null,android.graphics.Typeface.BOLD);
+        listTitle.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        browseRow.addView(listTitle);
+        browseRow.addView(btn("浏览全部",v->{ search.setText(""); refresh(); }));
+        root.addView(browseRow);
         listBox=new LinearLayout(this); listBox.setOrientation(LinearLayout.VERTICAL); root.addView(listBox);
         setContentView(sv); refresh();
     }
@@ -125,6 +133,91 @@ public class MainActivity extends Activity {
             showForm(new HashMap<>(),null);
         }
     }
+
+    void aiSettings(){
+        android.content.SharedPreferences p=AiReceipt.prefs(this);
+        LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(40,10,40,10);
+        EditText base=field(box,"AI地址",p.getString("base","https://apihub.agnes-ai.com/v1"));
+        EditText key=field(box,"AI Key (sk-...)",p.getString("key",""));
+        EditText model=field(box,"AI模型",p.getString("model","agnes-3.0-flash"));
+        new AlertDialog.Builder(this).setTitle("AI 识别设置（同 WebMonkey）").setView(box)
+          .setPositiveButton("保存",(d,w)->{
+              p.edit().putString("base",base.getText().toString().trim())
+                .putString("key",key.getText().toString().trim())
+                .putString("model",model.getText().toString().trim()).apply();
+              Toast.makeText(this,"已保存，拍小票将用 AI 识别",Toast.LENGTH_SHORT).show();
+          }).setNegativeButton("取消",null).show();
+    }
+    EditText field(LinearLayout p,String hint,String val){
+        TextView lab=new TextView(this); lab.setText(hint); lab.setTextSize(12);
+        lab.setTextColor(Color.parseColor("#0E7C66")); lab.setPadding(4,18,4,0);
+        p.addView(lab);
+        EditText e=new EditText(this); e.setHint(hint); e.setText(val==null?"":val);
+        p.addView(e); return e; }
+    void askMuse(){
+        if(!AiReceipt.configured(this)){
+            Toast.makeText(this,"先在 AI设置 里填 Key",Toast.LENGTH_LONG).show(); return; }
+        LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(40,10,40,10);
+        EditText q=new EditText(this);
+        q.setHint("如：这个月花了多少？GST 能抵多少？");
+        box.addView(q);
+        new AlertDialog.Builder(this).setTitle("💬 问 Muse").setView(box)
+          .setPositiveButton("问",(d,w)->{
+              String question=q.getText().toString().trim();
+              if(question.isEmpty()) return;
+              Toast.makeText(this,"Muse 思考中…",Toast.LENGTH_LONG).show();
+              new Thread(()->{
+                  try{
+                      String ans=AiReceipt.chat(this,ledgerSummary(),question);
+                      runOnUiThread(()->{
+                          TextView tv=new TextView(this); tv.setText(ans);
+                          tv.setTextSize(16); tv.setPadding(48,32,48,32);
+                          tv.setTextIsSelectable(true);
+                          ScrollView sv=new ScrollView(this); sv.addView(tv);
+                          new AlertDialog.Builder(this).setTitle("💬 Muse 回答")
+                            .setView(sv).setPositiveButton("好",null).show();
+                      });
+                  }catch(Exception e){
+                      runOnUiThread(()->Toast.makeText(this,
+                        "问失败: "+e.getMessage(),Toast.LENGTH_LONG).show());
+                  }
+              }).start();
+          }).setNegativeButton("取消",null).show();
+    }
+    String ledgerSummary(){
+        StringBuilder sb=new StringBuilder();
+        double tot=0,gstClaim=0; int n=0;
+        Map<String,double[]> byCat=new TreeMap<>(), byMonth=new TreeMap<>();
+        for(Map<String,String> m:db.all("")){
+            double total=parse(m.get("total")),gst=parse(m.get("gst"));
+            double pct=parse(m.get("business_pct"))/100.0;
+            tot+=total; gstClaim+=gst*pct; n++;
+            String date=m.getOrDefault("date","");
+            String month=date.length()>=7?date.substring(0,7):"未知日期";
+            double[] a=byMonth.computeIfAbsent(month,x->new double[3]);
+            a[0]++; a[1]+=total; a[2]+=gst*pct;
+            double[] c=byCat.computeIfAbsent(m.getOrDefault("category","Others"),x->new double[3]);
+            c[0]++; c[1]+=total; c[2]+=gst*pct;
+            sb.append(date).append(" ").append(m.get("merchant"))
+              .append(" $").append(m.get("total")).append(" GST $").append(m.get("gst"))
+              .append(" ").append(m.get("category")).append(" 生意")
+              .append(m.get("business_pct")).append("%\n");
+        }
+        StringBuilder head=new StringBuilder();
+        head.append(String.format(Locale.US,"共 %d 笔，总支出 $%.2f，可抵 GST $%.2f\n",n,tot,gstClaim));
+        head.append("按月:\n");
+        for(Map.Entry<String,double[]> e:byMonth.entrySet())
+            head.append(String.format(Locale.US,"%s %d笔 $%.2f 可抵GST $%.2f\n",
+                e.getKey(),(int)e.getValue()[0],e.getValue()[1],e.getValue()[2]));
+        head.append("按类别:\n");
+        for(Map.Entry<String,double[]> e:byCat.entrySet())
+            head.append(String.format(Locale.US,"%s %d笔 $%.2f 可抵GST $%.2f\n",
+                e.getKey(),(int)e.getValue()[0],e.getValue()[1],e.getValue()[2]));
+        head.append("明细:\n");
+        return head.toString()+sb.toString();
+    }
     void showForm(Map<String,String> pre,Map<String,String> exist){
         Map<String,String> v=exist!=null?exist:(pre!=null?pre:new HashMap<>());
         ScrollView sv=new ScrollView(this); LinearLayout p=new LinearLayout(this);
@@ -140,7 +233,7 @@ public class MainActivity extends Activity {
         TextView catLab=new TextView(this); catLab.setText("类别");
         catLab.setTextSize(12);
         catLab.setTextColor(android.graphics.Color.parseColor("#0E7C66"));
-        catLab.setPadding(4,18,4,0); box.addView(catLab);
+        catLab.setPadding(4,18,4,0); p.addView(catLab);
         Spinner cat=new Spinner(this);
         cat.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,CATS));
         int ci=Arrays.asList(CATS).indexOf(v.getOrDefault("category","Others")); if(ci>=0)cat.setSelection(ci);
@@ -264,7 +357,15 @@ public class MainActivity extends Activity {
             "本月支出  $"+String.format(Locale.US,"%.2f",mTotal)
             +"\n可抵 GST  $"+String.format(Locale.US,"%.2f",mGst)
             +"    共 "+mCount+" 笔");
-        for(Map<String,String> m:db.all(q)){
+        java.util.List<Map<String,String>> rows=db.all(q);
+        if(listTitle!=null) listTitle.setText(q.isEmpty()?"全部记录（"+rows.size()+"笔）":"搜索结果（"+rows.size()+"笔）");
+        if(rows.isEmpty()){
+            TextView empty=new TextView(this);
+            empty.setText(q.isEmpty()?"还没有记录，点上面「拍小票」或「手工记」添加":"没搜到，点「浏览全部」看所有记录");
+            empty.setTextColor(Color.parseColor("#6B7A76")); empty.setPadding(20,30,20,30);
+            listBox.addView(empty);
+        }
+        for(Map<String,String> m:rows){
             LinearLayout card=new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(roundBg("#FFFFFF",24));

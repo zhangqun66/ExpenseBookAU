@@ -92,7 +92,7 @@ public class AiReceipt {
         try(OutputStream os=c.getOutputStream()){ os.write(body.toString().getBytes("UTF-8")); }
         int code=c.getResponseCode();
         InputStream is=code>=400?c.getErrorStream():c.getInputStream();
-        String resp=readAll(is);
+        String resp=new String(readAll(is),"UTF-8");
         if(code>=400) throw new Exception("HTTP "+code+" "+resp);
         return new JSONObject(resp).getJSONArray("choices").getJSONObject(0)
             .getJSONObject("message").getString("content").trim();
