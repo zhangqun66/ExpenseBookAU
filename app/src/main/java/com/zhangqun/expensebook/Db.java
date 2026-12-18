@@ -73,6 +73,12 @@ public class Db extends SQLiteOpenHelper {
             for(int i=0;i<c.getColumnCount();i++) m.put(c.getColumnName(i),c.getString(i)==null?"":c.getString(i));
             out.add(m);
         }
-        c.close(); return out;
+        c.close();
+        Collections.sort(out,(x,y)->{
+            int d=normDate(y.get("date")).compareTo(normDate(x.get("date")));
+            if(d!=0) return d;
+            return normTime(y.get("time")).compareTo(normTime(x.get("time")));
+        });
+        return out;
     }
 }
