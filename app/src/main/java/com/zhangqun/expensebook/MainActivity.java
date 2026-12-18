@@ -475,6 +475,16 @@ public class MainActivity extends Activity {
             chart.setData(cl,cv2);
             // 饼图：本月各类型占比
             String ym=new java.text.SimpleDateFormat("yyyy-MM",Locale.US).format(new java.util.Date());
+            boolean has=false;
+            for(Map<String,String> m:db.all("")) if(Db.normDate(m.get("date")).startsWith(ym)) has=true;
+            if(!has){
+                String latest="";
+                for(Map<String,String> m:db.all("")){
+                    String d=Db.normDate(m.get("date"));
+                    if(d.length()>=7&&d.substring(0,7).compareTo(latest)>0) latest=d.substring(0,7);
+                }
+                if(!latest.isEmpty()) ym=latest;
+            }
             Map<String,Double> byCat=new TreeMap<>();
             for(Map<String,String> m:db.all("")){
                 if(Db.normDate(m.get("date")).startsWith(ym)){
