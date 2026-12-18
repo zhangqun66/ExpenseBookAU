@@ -428,6 +428,7 @@ public class MainActivity extends Activity {
         String[] modes={"按月","按季（BAS）","按年","按类型"};
         mode.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,modes));
         box.addView(mode);
+        ChartView chart=new ChartView(this); box.addView(chart);
         ScrollView sv=new ScrollView(this);
         TableLayout table=new TableLayout(this);
         table.setStretchAllColumns(true);
@@ -468,6 +469,9 @@ public class MainActivity extends Activity {
                     String.format(Locale.US,"%.2f",a[2]),
                     String.format(Locale.US,"%.2f",a[3])},false));
             }
+            List<String> cl=new ArrayList<>(); List<Double> cv2=new ArrayList<>();
+            for(Map.Entry<String,double[]> e:agg.entrySet()){ cl.add(e.getKey()); cv2.add(e.getValue()[1]); }
+            chart.setData(cl,cv2);
             table.addView(statRow(new String[]{"合计",String.valueOf((int)sum[0]),
                 String.format(Locale.US,"%.2f",sum[1]),
                 String.format(Locale.US,"%.2f",sum[2]),
