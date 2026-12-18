@@ -18,23 +18,48 @@ public class Db extends SQLiteOpenHelper {
         if(id>0){ d.update("expenses",v,"id=?",new String[]{String.valueOf(id)}); return id; }
         return d.insert("expenses",null,v);
     }
-    public Map<String,String> findDuplicate(String date,String time,String merchant,double total){
-        // 日期+时间+金额一样就是同一张（商家名 AI 可能拼错，不参与判断）
-        if(date==null||date.isEmpty()) return null;
-        Cursor c;
-        if(time!=null&&!time.isEmpty()){
-            c=getReadableDatabase().rawQuery(
-              "SELECT * FROM expenses WHERE date=? AND time=? AND ABS(total-?)<0.005",
-              new String[]{date,time,String.valueOf(total)});
-        }else{
-            c=getReadableDatabase().rawQuery(
-              "SELECT * FROM expenses WHERE date=? AND ABS(total-?)<0.005",
-              new String[]{date,String.valueOf(total)});
+    static String normDate(String d){
+        if(d==null) return "";
+        d=d.trim().replace('/','-');
+        String[] a=d.split("-");
+        if(a.length==3){
+            try{
+                int y=Integer.parseInt(a[0]),m=Integer.parseInt(a[1]),dd=Integer.parseInt(a[2]);
+                if(y<100){int t=y;y=dd;dd=t;}
+                return String.format("%04d-%02d-%02d",y,m,dd);
+            }catch(Exception ignored){}
         }
+        return d;
+    }
+    static String normTime(String t){
+        if(t==null) return "";
+        t=t.trim().toUpperCase();
+        boolean pm=t.contains("PM"),am=t.contains("AM");
+        t=t.replaceAll("[^0-9:]","");
+        String[] a=t.split(":");
+        if(a.length>=2){
+            try{
+                int h=Integer.parseInt(a[0]),m=Integer.parseInt(a[1]);
+                if(pm&&h<12)h+=12; if(am&&h==12)h=0;
+                return String.format("%02d:%02d",h,m);
+            }catch(Exception ignored){}
+        }
+        return t;
+    }
+    public Map<String,String> findDuplicate(String date,String time,String merchant,double total){
+        if(date==null||date.isEmpty()) return null;
+        Cursor c=getReadableDatabase().rawQuery(
+          "SELECT * FROM expenses WHERE ABS(total-?)<0.005",
+          new String[]{String.valueOf(total)});
         Map<String,String> out=null;
-        if(c.moveToNext()){
-            out=new HashMap<>();
-            for(int i=0;i<c.getColumnCount();i++) out.put(c.getColumnName(i),c.getString(i));
+        String nd=normDate(date),nt=normTime(time);
+        while(c.moveToNext()){
+            Map<String,String> m=new HashMap<>();
+            for(int i=0;i<c.getColumnCount();i++) m.put(c.getColumnName(i),c.getString(i)==null?"":c.getString(i));
+            if(normDate(m.get("date")).equals(nd)
+               && (nt.isEmpty()||normTime(m.get("time")).isEmpty()||normTime(m.get("time")).equals(nt))){
+                out=m; break;
+            }
         }
         c.close(); return out;
     }
