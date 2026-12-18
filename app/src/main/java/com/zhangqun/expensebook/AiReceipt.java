@@ -97,4 +97,16 @@ public class AiReceipt {
         return new JSONObject(resp).getJSONArray("choices").getJSONObject(0)
             .getJSONObject("message").getString("content").trim();
     }
+
+    static String normalizeDate(String d){
+        // AI 可能把日月写反: 2026-14-10 -> 2026-10-14
+        try{
+            String[] a=d.trim().split("-");
+            if(a.length==3){
+                int mo=Integer.parseInt(a[1]),day=Integer.parseInt(a[2]);
+                if(mo>12&&day<=12) return a[0]+"-"+a[2]+"-"+a[1];
+            }
+        }catch(Exception ignored){}
+        return d;
+    }
 }

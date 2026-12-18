@@ -19,11 +19,18 @@ public class Db extends SQLiteOpenHelper {
         return d.insert("expenses",null,v);
     }
     public Map<String,String> findDuplicate(String date,String time,String merchant,double total){
-        // 同日期+同时间+同商家+同金额 = 同一张小票重复扫描
-        if(date==null||date.isEmpty()||time==null||time.isEmpty()) return null;
-        Cursor c=getReadableDatabase().rawQuery(
-          "SELECT * FROM expenses WHERE date=? AND time=? AND merchant=? AND ABS(total-?)<0.005",
-          new String[]{date,time,merchant,String.valueOf(total)});
+        // 日期+时间+金额一样就是同一张（商家名 AI 可能拼错，不参与判断）
+        if(date==null||date.isEmpty()) return null;
+        Cursor c;
+        if(time!=null&&!time.isEmpty()){
+            c=getReadableDatabase().rawQuery(
+              "SELECT * FROM expenses WHERE date=? AND time=? AND ABS(total-?)<0.005",
+              new String[]{date,time,String.valueOf(total)});
+        }else{
+            c=getReadableDatabase().rawQuery(
+              "SELECT * FROM expenses WHERE date=? AND ABS(total-?)<0.005",
+              new String[]{date,String.valueOf(total)});
+        }
         Map<String,String> out=null;
         if(c.moveToNext()){
             out=new HashMap<>();
