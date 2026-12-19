@@ -31,6 +31,7 @@ public class AiReceipt {
         bm.compress(Bitmap.CompressFormat.JPEG,80,bos);
         String dataUri="data:image/jpeg;base64,"+Base64.encodeToString(bos.toByteArray(),Base64.NO_WRAP);
         String prompt="这是澳洲小生意消费小票照片。仔细看图，提取信息，只输出一个 JSON 对象，不要解释，不要 markdown。"
+          +"澳洲日期格式是日/月/年 DD/MM/YYYY，例如 14/10/2026 是2026年10月14日，05/11/2026 是2026年11月5日，绝不是美式月/日。date 字段按这个理解后输出 yyyy-MM-dd。"
           +"字段: merchant(商家名), address(商家地址), abn, date(yyyy-MM-dd), time, total(总金额数字), gst(GST金额数字),"
           +"payment(付款方式如 AMEX/VISA/CASH), items(消费明细，每行一项，含数量单价),"
           +"category(从这些里选一个: Accountancy,Cost of goods sold ( purchase),Advertising,Bank Fees & Charges,Cleaning,Computer Expense,Depreciation,Directors Fees,Directors Salaries,Donations,Electricity & Gas,Fees & Charges,Filing Fees (ASIC),Fines,Freight and couriers,General Expenses,Hire Purchase Charges,Home Office,Insurance,Interest,Journals & Periodicals,Legal Fees,Management Fees,Materials & Supplies,Motor Vehicle Expense,Postage,Printing & Stationary,Rent,Registration & Insurance,Repairs & Maintenance,Salaries - Ordinary,Salaries - Associated Persons,Staff Training,Subscriptions / membership,Superannuation - Ordinary,Superannuation - Associated Persons,Telephone,Travel, Accommodation & Conference,Workcover,Rental Expenses,Others)。"
@@ -99,9 +100,18 @@ public class AiReceipt {
     }
 
     static String normalizeDate(String d){
-        // AI 可能把日月写反: 2026-14-10 -> 2026-10-14
+        // 澳洲格式 DD/MM/YYYY 直接转 yyyy-MM-dd
         try{
-            String[] a=d.trim().split("-");
+            String t=d.trim();
+            if(t.contains("/")){
+                String[] p=t.split("/");
+                if(p.length==3){
+                    int dd=Integer.parseInt(p[0]),mo=Integer.parseInt(p[1]),y=Integer.parseInt(p[2]);
+                    if(y<100)y+=2000;
+                    return String.format("%04d-%02d-%02d",y,mo,dd);
+                }
+            }
+            String[] a=t.split("-");
             if(a.length==3){
                 int mo=Integer.parseInt(a[1]),day=Integer.parseInt(a[2]);
                 if(mo>12&&day<=12) return a[0]+"-"+a[2]+"-"+a[1];
